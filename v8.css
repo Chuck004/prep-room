@@ -1,0 +1,131 @@
+:root {
+  --ink: #142b42;
+  --accent: #086957;
+}
+button,
+summary,
+input,
+select {
+  min-height: 44px;
+  max-width: 100%;
+}
+button,
+summary {
+  cursor: pointer;
+}
+:focus-visible {
+  outline: 3px solid #cd7520;
+  outline-offset: 3px;
+}
+button.metric {
+  color: var(--ink);
+  text-align: left;
+  box-shadow: 0 4px 12px #16355208;
+}
+button.metric:hover,
+button.metric:focus-visible {
+  background: #e7f4f2;
+}
+.metric:nth-child(2) {
+  border-top-color: #b64235;
+}
+.metric:nth-child(3) {
+  border-top-color: #c98322;
+}
+.metric span {
+  font-size: 0.82rem;
+}
+.metric strong {
+  font-variant-numeric: tabular-nums;
+}
+#guide,
+fieldset {
+  margin: 1rem 0;
+  border: 1px solid #cad8df;
+  padding: 1rem;
+  border-radius: 14px;
+  background: #fff;
+}
+summary {
+  padding: 0.65rem 0;
+  font-weight: 650;
+  color: var(--ink);
+}
+summary small {
+  color: var(--accent);
+}
+summary div {
+  font-weight: 400;
+  margin: 0.4rem 0;
+}
+#list {
+  align-items: start;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+}
+#list section {
+  padding: 12px 0;
+  border: 0;
+  border-top: 1px solid #cad8df;
+  box-shadow: none;
+}
+#dock {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: #f3f6faed;
+  padding: 8px;
+  border-radius: 16px;
+  backdrop-filter: blur(12px);
+}
+#review,
+#add,
+#house,
+button[aria-pressed="true"] {
+  background: var(--accent);
+  color: white;
+}
+#feedback {
+  max-height: 4em;
+  overflow: auto;
+}
+.warn {
+  color: #96362a;
+  font-weight: 650;
+}
+article,
+dialog,
+#feedback {
+  overflow-wrap: anywhere;
+}
+dialog {
+  max-height: 90dvh;
+  overflow: auto;
+}
+fieldset,
+.row > * {
+  min-width: 0;
+}
+video {
+  width: 100%;
+}
+@media (max-width: 520px) {
+  .overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  dialog {
+    padding: 16px;
+  }
+}
+#other button {
+  flex: 1 1 130px;
+  overflow-wrap: anywhere;
+}
+.row button {
+  overflow-wrap: anywhere;
+}
+.metric span {
+  color: #47586c;
+}
+.hero6 button:not(#house) {
+  color: var(--ink);
+}
