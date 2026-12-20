@@ -8,6 +8,7 @@ import {
   end,
   same,
   usable,
+  locationUpdate,
 } from "../model.mjs";
 const r = {
   name: "Beans",
@@ -70,4 +71,22 @@ test("Trailer stock stays visible but does not count towards home reserves", () 
   assert.ok(active(away));
   assert.equal(usable(away, "2026-12-20"), false);
   assert.ok(usable({ ...away, loc: "T7" }, "2026-12-20"));
+});
+
+test("Location changes preserve batch keys and home reserve classification", () => {
+  const map = { T7: "Camping", Trailer: "Off site" };
+  for (const name of ["", "  ", "All", " camper ".repeat(12), "t7", "Camping  ", "Trailer"])
+    assert.equal(locationUpdate(map, "", name, "home"), null);
+  for (const kind of ["home", "away"]) {
+    const add = locationUpdate(map, "", " Spare   room ", kind);
+    assert.equal(add.name, "Spare room");
+    const batch = { ...r, loc: add.id };
+    const names = { ...map, [add.id]: add.name };
+    assert.equal(locationUpdate(names, "", "spare ROOM", kind), null);
+    const rename = locationUpdate(names, add.id, "Store", "home");
+    assert.equal(batch.loc, rename.id);
+    assert.equal(usable(batch, "2026-12-20"), kind === "home");
+  }
+  assert.deepEqual(locationUpdate(map, "T7", "Baby kit", "home"),
+    { id: "T7", name: "Baby kit" });
 });

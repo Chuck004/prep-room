@@ -25,6 +25,7 @@ export const order = (a, b) =>
   (due(a) || "9999-12-31").localeCompare(due(b) || "9999-12-31") ||
   Number(!!b.details?.opened) - Number(!!a.details?.opened);
 export const reserveRow = (r) =>
+  !String(r.loc).startsWith("away:") &&
   !["Kitchen", "Bathroom", "Other", "Trailer"].includes(r.loc);
 export const usable = (r, today) =>
   reserveRow(r) && r.q > 0 && (!r.date || due(r) >= today);
@@ -83,4 +84,17 @@ export function same(a, b) {
       return value(a) === value(b);
     })
   );
+}
+
+// Labels change independently of the keys used by batches and pending transfers.
+export function locationUpdate(locations, existing, rawName, kind) {
+  const name = rawName.trim().replace(/\s+/g, " ");
+  if (existing && !Object.hasOwn(locations, existing)) return null;
+  if (!["home", "away"].includes(kind)) return null;
+  if (!name || name.length > 48 || norm(name) === "all") return null;
+  for (const [code, title] of Object.entries(locations)) {
+    if (code !== existing && [norm(code), norm(title)].includes(norm(name)))
+      return null;
+  }
+  return { id: existing || kind + ":" + crypto.randomUUID(), name };
 }

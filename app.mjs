@@ -16,7 +16,7 @@ async function connect() {
   });
 }
 const $ = (id) => document.getElementById(id),
-  locations = {
+  defaults = {
     S1: "Breakfast",
     S2: "Baby food",
     S3: "Dry goods",
@@ -37,6 +37,22 @@ const $ = (id) => document.getElementById(id),
     Bathroom: "Bathroom in use",
     Trailer: "Off site",
   };
+let locations = Object.assign(Object.create(null), defaults);
+const custom = (k) => /^(home|away):/.test(k);
+function label(k) {
+  if (!k || !locations[k] || locations[k] === k) return k || "";
+  if (custom(k)) return locations[k] + (k.startsWith("away:") ? " · Off site" : "");
+  return k + " · " + locations[k];
+}
+function configureLocations(data, labels = {}) {
+  locations = Object.assign(Object.create(null), defaults, labels);
+  for (const r of data) locations[r.loc] ??= r.loc;
+  if (loc !== "All" && !Object.hasOwn(locations, loc)) loc = "All";
+  const select = $("lc"), old = select.value;
+  select.replaceChildren();
+  for (const k of Object.keys(locations)) el("option", label(k), select).value = k;
+  if (Object.hasOwn(locations, old)) select.value = old;
+}
 let targets = [],
   names = {};
 let rows = [],
@@ -245,14 +261,14 @@ function render() {
   for (let [id, keys] of [
     ["shelves", ["S1", "S2", "S3", "S4", "S5"]],
     ["totes", ["T1", "T3", "T6", "T2", "T4", "T7", "T5", "T8"]],
-    ["other", ["A1", "O1", "Other", "Kitchen", "Bathroom", "Trailer"]],
+    ["other", Object.keys(locations).filter((k) => !/^(S[1-5]|T[1-8])$/.test(k))],
   ]) {
     let p = $(id);
     p.replaceChildren();
     for (let k of keys) {
       let b = btn(p, "", () => choose(k));
       if (id === "other") {
-        b.textContent = k + " · " + locations[k];
+        b.textContent = label(k);
       } else {
         el("span", k, b).className = "loccode";
         el("span", locations[k], b).className = "locname";
@@ -371,13 +387,13 @@ function customAdjust(r, earlier) {
 function move(r) {
   moving = r;
   $("moveName").textContent =
-    r.name + " · " + r.loc + " · " + r.q + " " + r.unit;
+    r.name + " · " + label(r.loc) + " · " + r.q + " " + r.unit;
   $("moveQty").value = 1;
   $("moveQty").max = r.q;
   $("moveLoc").replaceChildren();
   for (let k in locations)
     if (k !== r.loc) {
-      let o = el("option", k + " · " + locations[k], $("moveLoc"));
+      let o = el("option", label(k), $("moveLoc"));
       o.value = k;
     }
   $("moveDlg").showModal();
@@ -475,10 +491,6 @@ $("planForm").onsubmit = async (e) => {
     status(e.message);
   }
 };
-for (let k in locations) {
-  let o = el("option", k + " · " + locations[k], $("lc"));
-  o.value = k;
-}
 const photoKey = "prep-room-product-photos-v6";
 let photos = {};
 try {
@@ -627,7 +639,7 @@ $("logout").onclick = async () => {
       else
         localStorage.setItem(
           key,
-          JSON.stringify({ ...stored, rows: [], tag: crypto.randomUUID() }),
+          JSON.stringify({ ...stored, rows: [], locationLabels: undefined, tag: crypto.randomUUID() }),
         );
     });
   } catch (e) {
@@ -752,6 +764,7 @@ import {
   total,
   dashboard,
   usable,
+  locationUpdate,
 } from "./model.mjs";
 let account,
   settings = {},
@@ -765,7 +778,7 @@ const describe = (r) =>
   [
     r.name,
     (r.q ?? "?") + " " + r.unit,
-    r.loc,
+    label(r.loc),
     r.date
       ? (r.details?.kind || "Unspecified") +
         " " +
@@ -799,19 +812,18 @@ async function load() {
   if (ticket !== sequence || e !== epoch || !allowed) return;
   if (data.some((r) => r.revision == null))
     throw Error("V8 database migration required");
-  for (const r of data)
-    if (!Object.hasOwn(locations, r.loc)) {
-      locations[r.loc] = r.loc;
-      el("option", r.loc, $("lc")).value = r.loc;
-    }
+  configureLocations(data, plan.settings.locationLabels);
+  settings = plan.settings;
+  version = plan.revision;
   rows = data;
   stamp = new Date().toLocaleString();
+  const saved = localStorage.getItem(cacheKey + ":owner") === account
+    ? JSON.parse(localStorage.getItem(stateKey(account)) || "null") : null;
   if (
     localStorage.getItem(cacheKey + ":owner") === account &&
     !saving &&
-    JSON.stringify(
-      JSON.parse(localStorage.getItem(stateKey(account)))?.rows,
-    ) !== JSON.stringify(rows)
+    (JSON.stringify(saved?.rows) !== JSON.stringify(rows) ||
+      JSON.stringify(saved?.locationLabels) !== JSON.stringify(settings.locationLabels))
   ) {
     try {
       await persist(new Map(basket), operation, cancelling);
@@ -820,8 +832,6 @@ async function load() {
     }
   }
   targets = goals;
-  settings = plan.settings;
-  version = plan.revision;
   $("guide").open ||= !version && !rows.length;
   render();
   status(
@@ -866,6 +876,7 @@ function draw() {
     el("strong", set.length, b);
     el("span", label, b);
   }
+  $("manageLocations").disabled = !allowed || snapshot || !navigator.onLine;
   $("count").textContent = counting ? "Finish counting" : "Physical count";
   $("count").setAttribute("aria-pressed", counting);
   $("expiry").textContent =
@@ -886,7 +897,7 @@ function draw() {
       [r.name, r.details?.barcode].some((s) => norm(s).includes(search)),
   );
   $("heading").textContent =
-    view || (loc === "All" ? "All stock" : loc + " · " + locations[loc]);
+    view || (loc === "All" ? "All stock" : label(loc));
   if (!result.length) el("p", "No matching records.", list);
   const all = new Map(
     groups(rows.filter((r) => r.q > 0)).map((g) => [key(g[0]), g[0]]),
@@ -921,7 +932,7 @@ function draw() {
       el(
         "small",
         "First across stores · " +
-          first.loc +
+          label(first.loc) +
           " · " +
           (first.date || "undated"),
         head,
@@ -1057,6 +1068,7 @@ async function persist(next, id = null, cancel = false) {
     operation: id,
     cancelling: cancel,
     stamp,
+    locationLabels: settings.locationLabels,
     rows,
   });
   if (account !== owner)
@@ -1097,10 +1109,10 @@ function feedback() {
       (item) =>
         item.r.name +
         " " +
-        item.r.loc +
+        label(item.r.loc) +
         " → " +
         projected(item) +
-        (item.patch.to ? " · " + item.patch.q + " to " + item.patch.to : ""),
+        (item.patch.to ? " · " + item.patch.q + " to " + label(item.patch.to) : ""),
     )
     .join(" / ");
 }
@@ -1108,13 +1120,14 @@ function localMode() {
   const owner = localStorage.getItem(cacheKey + ":owner");
   if (!owner) return showOffline();
   const saved = restore(owner);
-  if (!saved?.rows?.length && !saved?.items?.length) return showOffline();
+  if (!saved?.rows?.length && !saved?.items?.length && !saved?.locationLabels) return showOffline();
   account = owner;
   rows = saved.rows;
   allowed = false;
   snapshot = true;
   epoch++;
-  settings = {};
+  settings = { locationLabels: saved.locationLabels };
+  configureLocations(rows, saved.locationLabels);
   targets = [];
   $("offlineView").hidden = true;
   $("login").hidden = true;
@@ -1259,9 +1272,9 @@ $("review").onclick = () => {
         " " +
         r.unit +
         " at " +
-        r.loc +
+        label(r.loc) +
         (patch.to
-          ? " · move " + patch.q + " to " + patch.to
+          ? " · move " + patch.q + " to " + label(patch.to)
           : patch.q === 0
             ? " · archive"
             : ""),
@@ -1280,7 +1293,7 @@ $("review").onclick = () => {
     if (operation) continue;
     if (current && patch.to && !changed) {
       btn(p, "Edit transfer", () => {
-        const input = prompt("Units to transfer to " + patch.to, patch.q);
+        const input = prompt("Units to transfer to " + label(patch.to), patch.q);
         if (!input?.trim()) return;
         const amount = Number(input);
         if (!(amount > 0 && amount <= current.q))
@@ -1305,7 +1318,7 @@ $("review").onclick = () => {
                 " " +
                 current.unit +
                 " at " +
-                current.loc +
+                label(current.loc) +
                 "?",
             )
           )
@@ -1488,6 +1501,48 @@ $("scan").onclick = async () => {
     v.srcObject = null;
   }
   manual();
+};
+$("manageLocations").onclick = () => {
+  const expected = version;
+  const body = panel("Manage locations");
+  const form = el("form", "", body);
+  const select = el("select", "", el("label", "Location ", form));
+  el("option", "Add a new location", select).value = "";
+  for (const k of Object.keys(locations)) el("option", label(k), select).value = k;
+  const input = el("input", "", el("label", "Name ", form));
+  input.required = true;
+  input.maxLength = 48;
+  input.placeholder = "e.g. Shed or Pantry";
+  const kind = el("select", "", el("label", "Storage type ", form));
+  el("option", "At home · count towards reserves", kind).value = "home";
+  el("option", "Off site · exclude from reserves", kind).value = "away";
+  const note = el("p", "", form);
+  const error = el("p", "", form);
+  error.setAttribute("role", "alert");
+  const submit = el("button", "Add location", form);
+  select.onchange = () => {
+    const k = select.value;
+    input.value = k ? locations[k] : "";
+    kind.parentElement.hidden = !!k;
+    note.textContent = k
+      ? "Renaming keeps all stock and reserve rules in place. Use Transfer to move items."
+      : "Saved for everyone in your household. Choose the storage type before saving.";
+    submit.textContent = k ? "Rename location" : "Add location";
+    error.textContent = "";
+  };
+  select.onchange();
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const update = locationUpdate(locations, select.value, input.value, kind.value);
+    if (!update) {
+      error.textContent = "Enter a unique location name.";
+      return;
+    }
+    const { id, name } = update;
+    const locationLabels = { ...settings.locationLabels, [id]: name };
+    $("panel").close();
+    savePlan({ ...settings, locationLabels }, expected);
+  };
 };
 function savePlan(next, expected) {
   action(async () =>
@@ -1727,7 +1782,7 @@ $("history").onclick = async () => {
             e.operation,
             (b || a)?.name,
             e.source === "inventory" &&
-              [a?.loc || "", a?.q ?? "?", "→", b?.loc, b?.q ?? "?"].join(" "),
+              [label(a?.loc), a?.q ?? "?", "→", label(b?.loc), b?.q ?? "?"].join(" "),
           ]
             .filter(Boolean)
             .join(" · "),
@@ -1751,7 +1806,7 @@ $("resilience").onclick = () => {
 for (const id of ["waterStock", "waterDaily", "resDays"])
   $(id).oninput = waterCalc;
 $("resClose").onclick = () => $("resDlg").close();
-$("printReport").onclick = () => printRows(rows, new Date().toLocaleString());
+$("printReport").onclick = () => printRows(rows.map((r) => ({ ...r, loc: label(r.loc) })), new Date().toLocaleString());
 window.addEventListener("offline", () => {
   document.querySelectorAll("dialog[open]").forEach((d) => d.close());
   if (allowed) {
