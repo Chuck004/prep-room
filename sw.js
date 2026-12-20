@@ -1,4 +1,4 @@
-const cache = "prep-room-shell-v8-5";
+const cache = "prep-room-shell-v8-6";
 const assets = [
   "./",
   "./index.html",

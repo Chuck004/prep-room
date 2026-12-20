@@ -182,3 +182,21 @@ body:not(.disconnected) #reconnect {
   color: var(--ink);
   outline: 2px solid var(--accent);
 }
+#panel .bulkBatch {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid #cad8df;
+  cursor: pointer;
+}
+#panel .bulkBatch input {
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+}
+#panel .bulkBatch input:disabled + span {
+  color: #536475;
+}

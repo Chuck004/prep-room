@@ -26,3 +26,23 @@ export async function save(owner, expected, value) {
     return tag;
   });
 }
+
+// Validate the whole selection before writing a single offline basket snapshot.
+export function transferSelection(rows, basket, selection, source, to, locations) {
+  if (!source || !to || source === to ||
+      !Object.hasOwn(locations, source) || !Object.hasOwn(locations, to))
+    throw Error("Choose two different locations.");
+  if (!selection.length) throw Error("Select at least one batch.");
+  const current = new Map(rows.map((r) => [r.id, r]));
+  const next = new Map(basket);
+  for (const selected of selection) {
+    const r = current.get(selected.id);
+    if (!r || r.loc !== source || r.revision !== selected.revision ||
+        r.q !== selected.q || !Number.isFinite(r.q) || r.q <= 0)
+      throw Error("Stock changed or needs counting. Reopen the location and check quantities.");
+    if (next.has(r.id)) throw Error("A selected batch is already in the basket.");
+    next.set(r.id, { r, patch: { id: r.id, revision: r.revision, q: r.q, to } });
+  }
+  if (next.size > 500) throw Error("Select fewer batches. The basket holds 500 lines.");
+  return next;
+}

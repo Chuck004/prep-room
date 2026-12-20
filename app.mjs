@@ -1091,7 +1091,7 @@ function draw() {
     }
   }
 }
-import { stateKey, save, payload, projected, stale } from "./pending.mjs";
+import { stateKey, save, payload, projected, stale, transferSelection } from "./pending.mjs";
 let tag = null,
   operation = null,
   cancelling = false,
@@ -1193,12 +1193,15 @@ async function stage(r, patch) {
   if (busy || saving || operation)
     return alert("Finish or cancel the current submission before editing.");
   if (!account || (!snapshot && !allowed)) return;
+  const next = new Map(basket);
+  if (!patch || (!patch.to && patch.q === r.q)) next.delete(r.id);
+  else next.set(r.id, { r, patch });
+  return saveDraft(next, new Set([r.id]));
+}
+async function saveDraft(next, changedIds) {
   saving = true;
   feedback();
   try {
-    const next = new Map(basket);
-    if (!patch || (!patch.to && patch.q === r.q)) next.delete(r.id);
-    else next.set(r.id, { r, patch });
     if (next.size > 500)
       throw Error("Confirm the first 500 batches before adding more");
     await persist(next);
@@ -1211,8 +1214,9 @@ async function stage(r, patch) {
       ]),
     );
     render();
+    const changed = new Set([...changedIds].map(String));
     for (const input of $("list").querySelectorAll("input[data-batch]")) {
-      if (input.dataset.batch !== String(r.id))
+      if (!changed.has(input.dataset.batch))
         input.value = counts.get(input.dataset.batch) ?? "";
     }
     saving = false;
@@ -1550,6 +1554,90 @@ $("scan").onclick = async () => {
     v.srcObject = null;
   }
   manual();
+};
+$("bulkMove").onclick = () => {
+  const body = panel("Bulk transfer");
+  const source = el("select", "", el("label", "From ", body));
+  const to = el("select", "", el("label", "To ", body));
+  source.id = "bulkFrom";
+  to.id = "bulkTo";
+  const keys = Object.keys(locations);
+  const available = rows.filter(active);
+  for (const k of keys) {
+    const count = available.filter((r) => r.loc === k).length;
+    el("option", label(k) + " (" + count + ")", source).value = k;
+  }
+  source.value = loc !== "All" ? loc : available[0]?.loc || keys[0];
+  el("p", "Select whole batches. You can adjust individual quantities in the basket before confirming.", body);
+  const buttons = el("div", "", body);
+  buttons.className = "row";
+  const list = el("div", "", body);
+  const status = el("p", "", body);
+  status.setAttribute("role", "status");
+  let choices = [];
+  const selected = () => choices.filter(([box]) => box.checked).map(([, r]) => r);
+  const selectAll = btn(buttons, "Select all available", () => mark(true));
+  const clear = btn(buttons, "Clear selection", () => mark(false));
+  const stageButton = btn(body, "Add to basket", async () => {
+    if (saving || busy || operation || !account || (!allowed && !snapshot)) {
+      status.textContent = "Finish the current operation first.";
+      return;
+    }
+    const picked = selected();
+    let next;
+    try {
+      next = transferSelection(rows, basket, picked, source.value, to.value, locations);
+    } catch (e) {
+      status.textContent = e.message;
+      return;
+    }
+    const ids = new Set(picked.map((r) => r.id));
+    if (picked.some((r) => rows.some((x) => x.q > 0 && !ids.has(x.id) &&
+        key(x) === key(r) && order(x, r) < 0)) &&
+        !confirm("An earlier batch exists outside this selection. Transfer the selected batches anyway?"))
+      return;
+    $("panel").close();
+    await saveDraft(next, ids);
+  });
+  function mark(checked) {
+    for (const [box] of choices) box.checked = checked;
+    update();
+  }
+  function update() {
+    const count = selected().length;
+    selectAll.disabled = choices.length === count;
+    clear.disabled = !count;
+    stageButton.disabled = !count || !to.value || !!operation;
+    status.textContent = count + " selected" + (to.value ? " → " + label(to.value) : "");
+  }
+  function showContents() {
+    to.replaceChildren();
+    el("option", "Choose destination", to).value = "";
+    for (const k of keys)
+      if (k !== source.value) el("option", label(k), to).value = k;
+    to.value = "";
+    choices = [];
+    list.replaceChildren();
+    const batches = available.filter((r) => r.loc === source.value)
+      .sort((a,b) => a.name.localeCompare(b.name) || order(a,b));
+    if (!batches.length) el("p", "No active stock at this location.", list);
+    for (const r of batches) {
+      const row = el("label", "", list);
+      row.className = "bulkBatch";
+      const box = el("input", "", row);
+      box.type = "checkbox";
+      const reason = basket.has(r.id) ? "Already in basket" :
+        r.q === null ? "Count first" : "";
+      box.disabled = !!reason;
+      if (!reason) choices.push([box, r]);
+      box.onchange = update;
+      el("span", [describe(r), r.note, reason].filter(Boolean).join(" · "), row);
+    }
+    update();
+  }
+  source.onchange = showContents;
+  to.onchange = update;
+  showContents();
 };
 $("manageLocations").onclick = () => {
   const expected = version;
