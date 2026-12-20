@@ -60,7 +60,7 @@ test("dashboard drill-down boundaries and reserve target", () => {
   );
   assert.deepEqual(
     Object.values(d).map((x) => x.length),
-    [1, 1, 1, 2, 1, 0],
+    [1, 1, 1, 1, 1, 2, 1, 0],
   );
   assert.equal(d["Expiring soon"][0], r);
   assert.ok(!usable({ ...r, loc: "Kitchen" }, "2028-01-01"));
@@ -89,4 +89,24 @@ test("Location changes preserve batch keys and home reserve classification", () 
   }
   assert.deepEqual(locationUpdate(map, "T7", "Baby kit", "home"),
     { id: "T7", name: "Baby kit" });
+});
+
+test("Reserve products only open matching home batches, while expiry covers all locations", () => {
+  const rows = [
+    { ...r, id: 1, date: "2026-12-20" },
+    { ...r, id: 2, date: "2027-03-20", loc: "Trailer" },
+    { ...r, id: 3, date: "2027-03-21", loc: "away:unit" },
+    { ...r, id: 4, q: null, name: "Milk", date: null },
+    { ...r, id: 5, date: "2026-12-19" },
+    { ...r, id: 6, q: 0, date: null },
+    { ...r, id: 7, date: null },
+  ];
+  const d = dashboard(rows, [], "2026-12-20", "2027-03-20", 1);
+  const ids = (name) => d[name].flat().map((batch) => batch.id);
+  assert.equal(d["Reserve products"].length, 1);
+  assert.deepEqual(ids("Reserve products"), [1, 7]);
+  assert.deepEqual(ids("Expired"), [5]);
+  assert.deepEqual(ids("Expiring soon"), [1, 2]);
+  assert.deepEqual(ids("Unknown quantities"), [4]);
+  assert.deepEqual(ids("Undated batches"), [4, 7]);
 });

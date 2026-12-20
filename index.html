@@ -661,7 +661,7 @@
         </p>
         <p>
           Tap a figure for matching records. Counts are batches except Total
-          products and Low stock, which group by name and unit. Low means below
+          products, Reserve products and Low stock, which group by name and unit. Low means below
           a reserve target or at/below the alert minimum without a target.
         </p>
         <p>
@@ -724,7 +724,14 @@
         ><button id="review">Review basket</button
         ><span role="status" id="feedback"></span>
       </div>
-      <h2 id="heading"></h2>
+      <h2 id="heading" tabindex="-1"></h2>
+      <div id="resultsInfo" hidden>
+        <p id="criteria"></p>
+        <div class="row">
+          <button id="backOverview">Back to dashboard</button>
+          <button id="clearFilter">Show all stock</button>
+        </div>
+      </div>
       <div id="list" class="visualgrid"></div>
     </div>
     <dialog id="panel">

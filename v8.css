@@ -156,3 +156,29 @@ video {
 body:not(.disconnected) #reconnect {
   display: none;
 }
+
+
+#heading {
+  scroll-margin-top: 35vh;
+}
+#resultsInfo {
+  padding: 0 0 1rem;
+}
+#overview .metric {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#overview .metricLink {
+  margin-top: auto;
+  padding-top: 6px;
+  color: var(--accent);
+}
+#overview .metric[aria-pressed="true"] {
+  background: #e7f4f2;
+  color: var(--ink);
+  outline: 2px solid var(--accent);
+}

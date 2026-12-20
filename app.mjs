@@ -266,7 +266,10 @@ function render() {
     let p = $(id);
     p.replaceChildren();
     for (let k of keys) {
-      let b = btn(p, "", () => choose(k));
+      let b = btn(p, "", () => {
+        choose(k);
+        focusResults();
+      });
       if (id === "other") {
         b.textContent = label(k);
       } else {
@@ -850,8 +853,38 @@ function jump(label) {
   loc = "All";
   $("search").value = "";
   render();
-  $("heading").tabIndex = -1;
-  $("heading").focus();
+  focusResults();
+}
+function focusResults() {
+  $("heading").focus({ preventScroll: true });
+  $("heading").scrollIntoView({ block: "start" });
+}
+$("backOverview").onclick = () => {
+  const previous = view;
+  choose("All");
+  const cards = [...$("overview").querySelectorAll("button")];
+  const target = cards.find((b) => b.dataset.metric === previous) || cards[0];
+  target?.focus({ preventScroll: true });
+  $("overview").scrollIntoView({ block: "start" });
+};
+$("clearFilter").onclick = () => {
+  choose("All");
+  focusResults();
+};
+function metricInfo() {
+  const days = Number(settings.warning ?? 90);
+  const interval = days === 0 ? "today" : "within " + days + (days === 1 ? " day" : " days");
+  return {
+    "Total products": "All locations, including off-site stock. Batches with the same product name and unit count once.",
+    "Reserve products": "Confirmed positive quantities in home reserves, including undated batches. Excludes past dates, unknown quantities, in-use and off-site stock.",
+    "Undated batches": "These batches have no date recorded. Check the label and use Edit to add a date if applicable.",
+    Expired: "Batches with dates before today. Check the date type on each label.",
+    "Expiring soon": "Batches dated today through " + horizon() + " inclusive. Month-only dates count through the last day of the month.",
+    "Low stock": "Products below their home reserve target, or at or below " + (settings.minimum ?? 1) + " units across locations when no target is set. Includes depleted products.",
+    "Unknown quantities": "Enter the actual quantity for each batch, tap Stage count, then confirm in Review basket.",
+    "Maintenance due": "Items overdue for service or due " + interval + ".",
+    "All expiry alerts": "Past dates and batches due " + interval + ".",
+  };
 }
 $("stars").onclick = () => jump("Favourites");
 $("archive").onclick = () => jump("Archive");
@@ -873,8 +906,14 @@ function draw() {
   for (const [label, set] of Object.entries(stats)) {
     const b = btn($("overview"), "", () => jump(label));
     b.className = "metric";
+    b.dataset.metric = label;
+    b.setAttribute("aria-pressed", String(view === label));
     el("strong", set.length, b);
     el("span", label, b);
+    if (label === "Expiring soon" || label === "Maintenance due")
+      el("small", (label === "Maintenance due" ? "Overdue or " : "") +
+        "within " + (settings.warning ?? 90) + " days", b);
+    el("small", "View details →", b).className = "metricLink";
   }
   $("manageLocations").disabled = !allowed || snapshot || !navigator.onLine;
   $("count").textContent = counting ? "Finish counting" : "Physical count";
@@ -898,7 +937,17 @@ function draw() {
   );
   $("heading").textContent =
     view || (loc === "All" ? "All stock" : label(loc));
-  if (!result.length) el("p", "No matching records.", list);
+  const help = metricInfo()[view];
+  $("resultsInfo").hidden = !help;
+  if (help) {
+    const products = ["Total products", "Reserve products", "Low stock"].includes(view);
+    const n = products ? groups(result).length : result.length;
+    const unit = products ? (n === 1 ? "product" : "products") : (n === 1 ? "batch" : "batches");
+    $("heading").textContent = view + " · " + n + " " + unit;
+    $("criteria").textContent = help;
+  }
+  if (!result.length) el("p", search ? "No matches for this search." :
+    help ? "No matching stock right now." : "No matching records.", list);
   const all = new Map(
     groups(rows.filter((r) => r.q > 0)).map((g) => [key(g[0]), g[0]]),
   );
@@ -918,10 +967,10 @@ function draw() {
     el("strong", r.name, head);
     el(
       "div",
-      total(g) +
-        " " +
-        r.unit +
-        (g.some((x) => x.q === null) ? " + unknown" : "") +
+      (g.every((x) => x.q === null)
+        ? "Quantity unknown"
+        : total(g) + " " + r.unit +
+          (g.some((x) => x.q === null) ? " + unknown" : "")) +
         " · " +
         g.length +
         " batch" +

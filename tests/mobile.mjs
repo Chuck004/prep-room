@@ -47,6 +47,18 @@ try {
   });
   await page.goto("http://localhost/");
   await page.waitForSelector(".metric");
+  const cards = page.locator("#overview button.metric");
+  assert.equal(await cards.count(), 8);
+  for (const button of await cards.all()) {
+    const title = await button.getAttribute("data-metric");
+    const count = Number(await button.locator("strong").innerText());
+    await button.click();
+    const unit = /products|Low stock/.test(title) ? "article" : "section";
+    assert.equal(await page.locator("#list " + unit).count(), count);
+    assert.ok(await page.locator("#criteria").isVisible());
+    await page.click("#backOverview");
+    assert.equal(await page.locator("#resultsInfo").isVisible(), false);
+  }
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   await page.getByText("Expired", { exact: true }).click();
   assert.equal(await page.locator("#list section").count(), 1);
@@ -89,3 +101,4 @@ try {
 } finally {
   await browser.close();
 }
+

@@ -47,10 +47,12 @@ export function dashboard(rows, targets, today, horizon, minimum) {
   });
   return {
     "Total products": groups(live),
+    "Reserve products": groups(live.filter((r) => usable(r, today))),
+    "Undated batches": live.filter((r) => !r.date),
     Expired: live.filter((r) => due(r) && due(r) < today),
     "Expiring soon": live.filter((r) => due(r) >= today && due(r) <= horizon),
     "Low stock": low,
-    "Unknown counts": live.filter((r) => r.q === null),
+    "Unknown quantities": live.filter((r) => r.q === null),
     "Maintenance due": live.filter(
       (r) => r.details?.service && r.details.service <= horizon,
     ),
