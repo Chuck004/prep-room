@@ -35,6 +35,7 @@ const $ = (id) => document.getElementById(id),
     Other: "Other / pending",
     Kitchen: "Kitchen in use",
     Bathroom: "Bathroom in use",
+    Trailer: "Off site",
   };
 let targets = [],
   names = {};
@@ -244,7 +245,7 @@ function render() {
   for (let [id, keys] of [
     ["shelves", ["S1", "S2", "S3", "S4", "S5"]],
     ["totes", ["T1", "T3", "T6", "T2", "T4", "T7", "T5", "T8"]],
-    ["other", ["A1", "O1", "Other", "Kitchen", "Bathroom"]],
+    ["other", ["A1", "O1", "Other", "Kitchen", "Bathroom", "Trailer"]],
   ]) {
     let p = $(id);
     p.replaceChildren();
@@ -1616,7 +1617,7 @@ $("house").onclick = () => {
     el("h3", "Coverage & shopping suggestions", output);
     el(
       "p",
-      "Positive reserve units × label values. Excludes Kitchen, Bathroom, Other and past dates. Undated items included. Water 2L defaults to two litres. Other missing values contribute zero. Check opened products manually.",
+      "Positive reserve units × label values. Excludes Kitchen, Bathroom, Other, Trailer and past dates. Undated items included. Water 2L defaults to two litres. Other missing values contribute zero. Check opened products manually.",
       output,
     );
     for (const [unit, k, need] of [

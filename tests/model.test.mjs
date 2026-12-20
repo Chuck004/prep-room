@@ -64,3 +64,10 @@ test("dashboard drill-down boundaries and reserve target", () => {
   assert.equal(d["Expiring soon"][0], r);
   assert.ok(!usable({ ...r, loc: "Kitchen" }, "2028-01-01"));
 });
+
+test("Trailer stock stays visible but does not count towards home reserves", () => {
+  const away = { ...r, loc: "Trailer" };
+  assert.ok(active(away));
+  assert.equal(usable(away, "2026-12-20"), false);
+  assert.ok(usable({ ...away, loc: "T7" }, "2026-12-20"));
+});

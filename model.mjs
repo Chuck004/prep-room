@@ -25,7 +25,7 @@ export const order = (a, b) =>
   (due(a) || "9999-12-31").localeCompare(due(b) || "9999-12-31") ||
   Number(!!b.details?.opened) - Number(!!a.details?.opened);
 export const reserveRow = (r) =>
-  !["Kitchen", "Bathroom", "Other"].includes(r.loc);
+  !["Kitchen", "Bathroom", "Other", "Trailer"].includes(r.loc);
 export const usable = (r, today) =>
   reserveRow(r) && r.q > 0 && (!r.date || due(r) >= today);
 export function groups(rows) {
