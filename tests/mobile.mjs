@@ -30,7 +30,7 @@ try {
  maybeSingle(){return {data:{user_id:'test'}}},
  async single(){return {data:{revision:0,settings:{}}}},
  range(i){return {data:i||table!=='inventory'?[]:rows}}}},
- rpc(fn,{changes}){window.sent=changes;return {data:null}}
+ rpc(fn,{changes}){window.sent=changes;return {data:"applied"}}
  }
  }`,
       });
@@ -61,6 +61,7 @@ try {
     .click();
   await page.click("#review");
   await page.getByText("Confirm all changes").click();
+  await page.waitForFunction(() => window.sent);
   assert.deepEqual(await page.evaluate(() => window.sent), [
     { id: 1, revision: 0, q: 1 },
   ]);

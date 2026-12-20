@@ -1,8 +1,20 @@
-import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-const db = createClient(
-  "https://gumwdeihovltmcfjaacg.supabase.co",
-  "sb_publishable_BGAd6K8bQG76Q_uHkEjmcg_sa3H2O4D",
-);
+let db;
+async function connect() {
+  const { createClient } =
+    await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm");
+  db = createClient(
+    "https://gumwdeihovltmcfjaacg.supabase.co",
+    "sb_publishable_BGAd6K8bQG76Q_uHkEjmcg_sa3H2O4D",
+  );
+  db.auth.onAuthStateChange((event, s) => {
+    if (
+      event === "INITIAL_SESSION" ||
+      event === "SIGNED_IN" ||
+      event === "SIGNED_OUT"
+    )
+      setTimeout(() => session(s), 0);
+  });
+}
 const $ = (id) => document.getElementById(id),
   locations = {
     S1: "Breakfast",
@@ -271,18 +283,21 @@ function render() {
   draw();
 }
 async function session(s) {
-  if (!navigator.onLine) {
-    showOffline();
-    return;
-  }
+  if (!navigator.onLine) return;
+  if (s && s.user.id === account && allowed && !snapshot) return;
   if (account !== s?.user.id) {
-    if (account) localStorage.removeItem(cacheKey);
-    basket.clear();
+    if (account) {
+      localStorage.removeItem(cacheKey);
+      localStorage.removeItem(cacheKey + ":owner");
+    }
     settings = {};
     targets = [];
     document.querySelectorAll("dialog[open]").forEach((d) => d.close());
     account = s?.user.id;
   }
+  snapshot = false;
+  document.body.classList.remove("disconnected");
+  $("offlineView").hidden = true;
   let e = ++epoch;
   allowed = false;
   rows = [];
@@ -302,9 +317,13 @@ async function session(s) {
     );
     if (e !== epoch) return;
     if (!m) throw Error("This account is not authorised.");
+    restore(account);
     allowed = true;
     await load();
-    if (e === epoch && navigator.onLine) $("app").hidden = false;
+    if (e === epoch && navigator.onLine) {
+      $("app").hidden = false;
+      if (operation) await submit(cancelling);
+    }
   } catch (err) {
     if (e !== epoch) return;
     allowed = false;
@@ -315,10 +334,10 @@ async function session(s) {
 }
 async function action(fn) {
   if (!navigator.onLine) {
-    showOffline();
+    alert("This action requires a connection.");
     return;
   }
-  if (busy || !allowed)
+  if (busy || saving || !allowed)
     return alert("Wait for the current operation to finish and retry.");
   busy = true;
   try {
@@ -369,7 +388,15 @@ $("moveForm").onsubmit = (e) => {
     q = Number($("moveQty").value),
     l = $("moveLoc").value;
   $("moveDlg").close();
-  action(() => apply([{ id: r.id, revision: r.revision, q, to: l }]));
+  if (basket.has(r.id))
+    return alert("Remove the existing basket line before staging a transfer.");
+  if (q > r.q || q <= 0 || !l) return alert("Invalid transfer");
+  if (
+    rows.some((x) => key(x) === key(r) && x.q > 0 && order(x, r) < 0) &&
+    !confirm("An earlier batch exists. Transfer this actual batch?")
+  )
+    return;
+  stage(r, { id: r.id, revision: r.revision, q, to: l });
 };
 async function planner() {
   targets = await readAll("stock_targets", "name");
@@ -590,6 +617,24 @@ $("loginForm").onsubmit = async (e) => {
 };
 $("logout").onclick = async () => {
   localStorage.removeItem(cacheKey);
+  localStorage.removeItem(cacheKey + ":owner");
+  try {
+    await navigator.locks.request(stateKey(account), () => {
+      const key = stateKey(account),
+        stored = JSON.parse(localStorage.getItem(key));
+      if (!stored?.items.length) localStorage.removeItem(key);
+      else
+        localStorage.setItem(
+          key,
+          JSON.stringify({ ...stored, rows: [], tag: crypto.randomUUID() }),
+        );
+    });
+  } catch (e) {
+    alert(
+      "Could not clear inventory cache. Pending changes remain on this device. " +
+        e.message,
+    );
+  }
   await db.auth.signOut();
 };
 $("refresh").onclick = () => action(async () => {});
@@ -650,18 +695,11 @@ $("export").onclick = () => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(u), 1000);
 };
-db.auth.onAuthStateChange((event, s) => {
-  if (
-    event === "INITIAL_SESSION" ||
-    event === "SIGNED_IN" ||
-    event === "SIGNED_OUT"
-  )
-    setTimeout(() => session(s), 0);
-});
 setInterval(() => {
   if (
     allowed &&
     !busy &&
+    !saving &&
     navigator.onLine &&
     !counting &&
     !document.activeElement.closest("#list") &&
@@ -673,22 +711,18 @@ setInterval(() => {
     load().catch((e) => status(e.message));
 }, 15000);
 
-$("offlineSave").onclick = () => {
-  if (!allowed || !navigator.onLine) return;
+$("offlineSave").onclick = async () => {
+  if (!allowed || busy || saving || !navigator.onLine) return;
   if (
     !confirm(
-      "Save a readable private inventory copy on this device? Anyone with access to this browser profile may see it. Sign out to remove it.",
+      "Save a readable private inventory copy on this device? Anyone with this browser profile can view and queue stock changes. Sign out to remove offline access. Pending lines remain locally.",
     )
   )
     return;
   try {
-    localStorage.setItem(
-      cacheKey,
-      JSON.stringify({ stamp: new Date().toLocaleString(), rows }),
-    );
-    status(
-      "Offline copy saved on this device. Refresh it after stock changes.",
-    );
+    await persist(new Map(basket), operation, cancelling);
+    localStorage.setItem(cacheKey + ":owner", account);
+    status("Offline inventory enabled on this device.");
   } catch (e) {
     status("Could not save offline copy: " + e.message);
   }
@@ -770,6 +804,20 @@ async function load() {
       el("option", r.loc, $("lc")).value = r.loc;
     }
   rows = data;
+  stamp = new Date().toLocaleString();
+  if (
+    localStorage.getItem(cacheKey + ":owner") === account &&
+    !saving &&
+    JSON.stringify(
+      JSON.parse(localStorage.getItem(stateKey(account)))?.rows,
+    ) !== JSON.stringify(rows)
+  ) {
+    try {
+      await persist(new Map(basket), operation, cancelling);
+    } catch (e) {
+      syncMessage = e.message;
+    }
+  }
   targets = goals;
   settings = plan.settings;
   version = plan.revision;
@@ -881,23 +929,26 @@ function draw() {
     const actions = el("div", "", card);
     actions.className = "row";
     const fav = stars().includes(id);
-    btn(actions, fav ? "★ Favourite" : "☆ Favourite", () =>
-      savePlan(
-        {
-          ...settings,
-          stars: fav ? stars().filter((x) => x !== id) : [...stars(), id],
-        },
-        version,
-      ),
-    ).setAttribute("aria-pressed", fav);
+    if (!snapshot)
+      btn(actions, fav ? "★ Favourite" : "☆ Favourite", () =>
+        savePlan(
+          {
+            ...settings,
+            stars: fav ? stars().filter((x) => x !== id) : [...stars(), id],
+          },
+          version,
+        ),
+      ).setAttribute("aria-pressed", fav);
     if (first && g.includes(first) && !counting)
       btn(actions, "Use first −1", () => {
-        const next = g.find((x) => (basket.get(x.id)?.patch.q ?? x.q) > 0);
+        const next = g.find(
+          (x) => (basket.has(x.id) ? projected(basket.get(x.id)) : x.q) > 0,
+        );
         if (!next) return alert("No units remain in this selection");
         const prior = rows.find(
           (x) =>
             key(x) === id &&
-            (basket.get(x.id)?.patch.q ?? x.q) > 0 &&
+            (basket.has(x.id) ? projected(basket.get(x.id)) : x.q) > 0 &&
             order(x, next) < 0,
         );
         if (prior)
@@ -910,7 +961,13 @@ function draw() {
       });
     for (const x of g) {
       const line = el("section", "", detail);
-      el("strong", describe(x), line);
+      el("strong", "Confirmed · " + describe(x), line);
+      if (basket.has(x.id))
+        el(
+          "p",
+          "Pending · " + projected(basket.get(x.id)) + " " + x.unit,
+          line,
+        ).className = "warn";
       const m = x.details || {};
       el(
         "p",
@@ -947,6 +1004,7 @@ function draw() {
         input.type = "number";
         input.min = 0;
         input.step = "any";
+        input.dataset.batch = String(x.id);
         input.placeholder = "Units counted";
         input.setAttribute("aria-label", "Count " + describe(x));
         btn(c, "Stage count", () =>
@@ -958,6 +1016,7 @@ function draw() {
         btn(c, "Custom ±", () => customAdjust(x, earlier));
       }
       if (x.q > 0) btn(c, "Transfer", () => move(x));
+      if (snapshot) continue;
       btn(c, "Edit", () => edit(x));
       btn(c, "Restock", () =>
         edit({
@@ -971,76 +1030,314 @@ function draw() {
     }
   }
 }
+import { stateKey, save, payload, projected, stale } from "./pending.mjs";
+let tag = null,
+  operation = null,
+  cancelling = false,
+  snapshot = false,
+  stamp = "",
+  syncMessage = "",
+  saving = false;
+function restore(owner) {
+  const saved = JSON.parse(localStorage.getItem(stateKey(owner)));
+  basket.clear();
+  for (const item of saved?.items || []) basket.set(item.r.id, item);
+  tag = saved?.tag ?? null;
+  operation = saved?.operation ?? null;
+  cancelling = !!saved?.cancelling;
+  stamp = saved?.stamp || "";
+  syncMessage = "";
+  return saved;
+}
+async function persist(next, id = null, cancel = false) {
+  const owner = account;
+  const newTag = await save(owner, tag, {
+    items: [...next.values()],
+    operation: id,
+    cancelling: cancel,
+    stamp,
+    rows,
+  });
+  if (account !== owner)
+    throw Error(
+      "Account changed. Reopen the original account to check the saved basket.",
+    );
+  tag = newTag;
+  operation = id;
+  cancelling = cancel;
+  basket.clear();
+  for (const [k, v] of next) basket.set(k, v);
+}
 function feedback() {
   $("review").textContent = "Review basket (" + basket.size + ")";
-  $("feedback").textContent = [...basket.values()]
-    .map(({ r, patch }) => r.name + " " + r.loc + " → " + patch.q)
+  $("sync").textContent = [
+    snapshot
+      ? "Offline copy · " + stamp
+      : allowed && navigator.onLine
+        ? "Online"
+        : "Disconnected",
+    saving
+      ? "Saving…"
+      : busy
+        ? "Working…"
+        : operation
+          ? cancelling
+            ? "Cancellation pending"
+            : "Awaiting receipt"
+          : basket.size
+            ? "Draft · review to sync"
+            : "No pending changes",
+    syncMessage,
+  ]
+    .filter(Boolean)
     .join(" · ");
+  $("feedback").textContent = [...basket.values()]
+    .map(
+      (item) =>
+        item.r.name +
+        " " +
+        item.r.loc +
+        " → " +
+        projected(item) +
+        (item.patch.to ? " · " + item.patch.q + " to " + item.patch.to : ""),
+    )
+    .join(" / ");
+}
+function localMode() {
+  const owner = localStorage.getItem(cacheKey + ":owner");
+  if (!owner) return showOffline();
+  const saved = restore(owner);
+  if (!saved?.rows?.length && !saved?.items?.length) return showOffline();
+  account = owner;
+  rows = saved.rows;
+  allowed = false;
+  snapshot = true;
+  epoch++;
+  settings = {};
+  targets = [];
+  $("offlineView").hidden = true;
+  $("login").hidden = true;
+  $("app").hidden = false;
+  document.body.classList.add("disconnected");
+  render();
+  status(
+    "Offline · last confirmed inventory " +
+      stamp +
+      ". Pending changes require online sign-in.",
+  );
+}
+async function stage(r, patch) {
+  if (busy || saving || operation)
+    return alert("Finish or cancel the current submission before editing.");
+  if (!account || (!snapshot && !allowed)) return;
+  saving = true;
+  feedback();
+  try {
+    const next = new Map(basket);
+    if (!patch || (!patch.to && patch.q === r.q)) next.delete(r.id);
+    else next.set(r.id, { r, patch });
+    if (next.size > 500)
+      throw Error("Confirm the first 500 batches before adding more");
+    await persist(next);
+    localStorage.setItem(cacheKey + ":owner", account);
+    syncMessage = "";
+    const counts = new Map(
+      [...$("list").querySelectorAll("input[data-batch]")].map((input) => [
+        input.dataset.batch,
+        input.value,
+      ]),
+    );
+    render();
+    for (const input of $("list").querySelectorAll("input[data-batch]")) {
+      if (input.dataset.batch !== String(r.id))
+        input.value = counts.get(input.dataset.batch) ?? "";
+    }
+    saving = false;
+    feedback();
+    if ($("panel").open) $("review").click();
+  } catch (e) {
+    syncMessage = "Check saved basket · " + e.message;
+    alert("Check the basket before continuing. " + e.message);
+  } finally {
+    saving = false;
+    feedback();
+  }
 }
 function adjust(r, n, earlier, count = false) {
-  if (busy) return;
-  if (
-    !count &&
-    n < 0 &&
-    (earlier || (due(r) && due(r) < day())) &&
-    !confirm(
-      "Earlier or past-date stock. Record actual removal from " +
-        describe(r) +
-        "? Never eat food past use-by.",
-    )
-  )
-    return;
   const old = basket.get(r.id);
-  if (old && old.r.revision !== r.revision)
-    return alert("Review stale basket first");
+  if (old?.patch.to)
+    return alert("Remove the transfer before adjusting this batch.");
+  if (old && stale(old, rows))
+    return alert("Review the conflicting batch first.");
   try {
     const patch = change(r, n, count, old?.patch.q ?? r.q);
-    if (!old && basket.size >= 500)
-      throw Error("Confirm this basket before adding more than 500 batches");
-    if (patch.q === r.q) basket.delete(r.id);
-    else basket.set(r.id, { r, patch });
-    feedback();
+    if (
+      !count &&
+      n < 0 &&
+      (earlier || (due(r) && due(r) < day())) &&
+      !confirm(
+        "Earlier or past-date stock. Record actual removal from " +
+          describe(r) +
+          "? Never eat past use-by.",
+      )
+    )
+      return;
+    return stage(r, patch);
   } catch (e) {
     alert(e.message);
   }
 }
 const apply = async (changes) => check(await db.rpc("prep_apply", { changes }));
+async function submit(cancel = false) {
+  if (saving || busy || !basket.size) return;
+  const owner = account;
+  busy = true;
+  feedback();
+  $("panel").close();
+  try {
+    // Freeze the exact payload before the first network request. A retry or
+    // cancellation always reuses it, even if the live revisions now differ.
+    if (!operation || cancel)
+      await persist(new Map(basket), operation || crypto.randomUUID(), cancel);
+    if (!snapshot) localStorage.setItem(cacheKey + ":owner", account);
+    feedback();
+    if (!navigator.onLine || !allowed || snapshot) {
+      syncMessage = "Queued for reconnect";
+      return;
+    }
+    const request = payload(owner, operation, basket, cancelling);
+    const call = db.rpc("prep_submit", request);
+    const result = check(
+      await (call.abortSignal && AbortSignal.timeout
+        ? call.abortSignal(AbortSignal.timeout(30000))
+        : call),
+    );
+    if (owner !== account) return;
+    if (!["applied", "cancelled"].includes(result))
+      throw Error("Missing server receipt");
+    if (result === "applied") {
+      await persist(new Map());
+      syncMessage =
+        "Server confirmed" + (request.p_cancel ? " before cancellation" : "");
+    } else {
+      await persist(new Map(basket));
+      syncMessage = "Submission cancelled · draft retained for review";
+    }
+    try {
+      await load();
+    } catch {
+      syncMessage += " · refresh inventory before editing";
+    }
+  } catch (e) {
+    if (owner !== account) return;
+    syncMessage = "Unconfirmed · " + e.message;
+    if (allowed && navigator.onLine) {
+      try {
+        await load();
+      } catch {}
+    }
+  } finally {
+    busy = false;
+    feedback();
+  }
+}
 $("review").onclick = () => {
   const p = panel("Review stock changes");
-  let stale = false;
-  for (const [id, { r, patch }] of basket) {
-    const conflict = !rows.some(
-      (x) => x.id === id && x.revision === patch.revision,
-    );
-    stale ||= conflict;
+  el("p", $("sync").textContent, p);
+  let conflict = false;
+  for (const item of basket.values()) {
+    const { r, patch } = item;
+    const current = rows.find((x) => x.id === r.id);
+    const changed = stale(item, rows);
+    conflict ||= changed;
+    el("p", "Original · " + describe(r), p);
     el(
-      "p",
-      describe(r) +
-        " → " +
-        patch.q +
+      "strong",
+      "Pending · " +
+        projected(item) +
         " " +
         r.unit +
-        (patch.q === 0 ? " · archive" : "") +
-        (conflict ? " · changed, remove and recount" : ""),
+        " at " +
+        r.loc +
+        (patch.to
+          ? " · move " + patch.q + " to " + patch.to
+          : patch.q === 0
+            ? " · archive"
+            : ""),
       p,
     );
-    btn(p, "Remove", () => {
-      basket.delete(id);
-      feedback();
-      $("review").click();
-    });
+    if (changed)
+      el(
+        "p",
+        "Revision changed · " +
+          (current ? describe(current) : "Batch unavailable") +
+          (operation
+            ? " · Check receipt before editing."
+            : " · Confirm a new physical total or remove this line."),
+        p,
+      ).className = "warn";
+    if (operation) continue;
+    if (current && patch.to && !changed) {
+      btn(p, "Edit transfer", () => {
+        const input = prompt("Units to transfer to " + patch.to, patch.q);
+        if (!input?.trim()) return;
+        const amount = Number(input);
+        if (!(amount > 0 && amount <= current.q))
+          return alert("Invalid transfer");
+        stage(current, { ...patch, q: amount });
+      });
+    } else if (current) {
+      btn(p, changed ? "Reconcile with server" : "Edit total", () => {
+        const input = prompt(
+          "Enter actual total at " +
+            describe(current) +
+            ". This replaces this line including any transfer.",
+          changed ? "" : String(projected(item)),
+        );
+        if (!input?.trim()) return;
+        try {
+          const next = change(current, Number(input), true);
+          if (
+            confirm(
+              "Replace pending line with " +
+                next.q +
+                " " +
+                current.unit +
+                " at " +
+                current.loc +
+                "?",
+            )
+          )
+            stage(current, next);
+        } catch (e) {
+          alert(e.message);
+        }
+      });
+    }
+    btn(p, "Remove", () => stage(r, null));
   }
   if (!basket.size)
     el("p", "Use the stock buttons or enter a physical count to begin.", p);
-  else
-    btn(p, "Confirm all changes", () => {
-      const changes = [...basket.values()].map((x) => x.patch);
-      $("panel").close();
-      action(async () => {
-        await apply(changes);
-        basket.clear();
-      });
-    }).disabled = stale;
+  else if (operation) {
+    btn(p, "Retry safely", () => submit(cancelling)).disabled =
+      snapshot || busy;
+    if (!cancelling)
+      btn(p, "Cancel submission and unlock draft", () => submit(true));
+    el(
+      "p",
+      "Cancellation needs a server receipt. If the server already applied the changes, refresh and record a separate correction.",
+      p,
+    );
+  } else {
+    btn(p, "Confirm all changes", () => submit()).disabled =
+      conflict || busy || saving;
+    if (snapshot)
+      el(
+        "p",
+        "Confirmation queues this basket for automatic submission when you sign in again.",
+        p,
+      );
+  }
 };
 const fields = [
   "kind",
@@ -1191,13 +1488,6 @@ $("scan").onclick = async () => {
   }
   manual();
 };
-window.addEventListener("online", async () => {
-  $("offlineView").hidden = true;
-  const { data } = await db.auth.getSession();
-  await session(data.session);
-  if (basket.size)
-    status("Reconnected. Review your basket against refreshed quantities.");
-});
 function savePlan(next, expected) {
   action(async () =>
     check(
@@ -1463,4 +1753,41 @@ $("resClose").onclick = () => $("resDlg").close();
 $("printReport").onclick = () => printRows(rows, new Date().toLocaleString());
 window.addEventListener("offline", () => {
   document.querySelectorAll("dialog[open]").forEach((d) => d.close());
+  if (allowed) {
+    snapshot = true;
+    allowed = false;
+    epoch++;
+    document.body.classList.add("disconnected");
+    render();
+    status("Disconnected · changes are pending");
+  } else localMode();
 });
+$("reconnect").onclick = () => location.reload();
+window.addEventListener("online", () => {
+  const resume = () =>
+    saving || busy ? setTimeout(resume, 150) : location.reload();
+  resume();
+});
+window.addEventListener("storage", (e) => {
+  if (
+    account &&
+    e.key === cacheKey + ":owner" &&
+    e.newValue !== account &&
+    snapshot
+  )
+    location.reload();
+  if (
+    account &&
+    e.key === stateKey(account) &&
+    JSON.parse(e.newValue)?.tag !== tag
+  ) {
+    syncMessage = "Basket changed in another tab. Reload before editing.";
+    feedback();
+  }
+});
+if (navigator.onLine)
+  connect().catch(() => {
+    localMode();
+    status("Connection failed. Reload to retry.");
+  });
+else localMode();

@@ -129,3 +129,30 @@ video {
 .hero6 button:not(#house) {
   color: var(--ink);
 }
+#sync {
+  flex-basis: 100%;
+  color: #154659;
+  overflow-wrap: anywhere;
+}
+.disconnected
+  :is(
+    #app > .row:first-child,
+    .hero6,
+    .toolbar,
+    #add,
+    #plan,
+    #scan,
+    #visualToggle,
+    #overview,
+    #expiry,
+    #stars
+  ) {
+  display: none;
+}
+#dock {
+  max-height: 35vh;
+  overflow: auto;
+}
+body:not(.disconnected) #reconnect {
+  display: none;
+}

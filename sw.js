@@ -1,10 +1,11 @@
-const cache = "prep-room-shell-v8-1";
+const cache = "prep-room-shell-v8-2";
 const assets = [
   "./",
   "./index.html",
   "./v8.css",
   "./app.mjs",
   "./model.mjs",
+  "./pending.mjs",
   "./manifest.webmanifest",
   "./icon.svg",
 ];

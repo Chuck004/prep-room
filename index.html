@@ -667,8 +667,8 @@
         <p>
           Use first selects the earliest dated batch across stores. Expand to
           choose the actual batch. Count replaces a quantity with your physical
-          total. Review changes together before confirming. Edits and transfers
-          save separately.
+          total. Review changes together before confirming. Transfers go in the
+          basket. Product edits save separately.
         </p>
         <p>
           Month dates run through the last day for alerts. Check labels and
@@ -712,8 +712,15 @@
         ><button id="archive">Archive</button
         ><button id="count">Physical count</button>
       </div>
+      <p>
+        Stock changes save a readable inventory and pending basket in this
+        browser. Use a trusted device only. Sign out removes offline access.
+        Pending lines remain for your next sign-in.
+      </p>
       <div class="row" id="dock">
-        <button id="review">Review basket</button
+        <button id="reconnect">Reload connection</button
+        ><small id="sync" role="status"></small
+        ><button id="review">Review basket</button
         ><span role="status" id="feedback"></span>
       </div>
       <h2 id="heading"></h2>
@@ -1016,13 +1023,6 @@
       };
       render();
     }
-    if (!navigator.onLine) {
-      showOffline();
-      window.addEventListener("online", () => location.reload(), {
-        once: true,
-      });
-    }
-    window.addEventListener("offline", showOffline);
     if ("serviceWorker" in navigator)
       navigator.serviceWorker.register("./sw.js").catch(console.warn);
   </script>
