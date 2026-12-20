@@ -1,1 +1,27 @@
-const C='prep-room-shell-v7';self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['./','./index.html','./manifest.webmanifest','./icon.svg'])).then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',e=>{if(e.request.mode!=='navigate'||new URL(e.request.url).origin!==self.location.origin)return;e.respondWith(fetch(e.request).catch(()=>caches.open(C).then(c=>c.match('./index.html'))))});
+const cache = "prep-room-shell-v8-6";
+const assets = [
+  "./",
+  "./index.html",
+  "./v8.css",
+  "./app.mjs",
+  "./model.mjs",
+  "./pending.mjs",
+  "./manifest.webmanifest",
+  "./icon.svg",
+];
+self.addEventListener("install", (e) =>
+  e.waitUntil(caches.open(cache).then((c) => c.addAll(assets))),
+);
+self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener("fetch", (e) => {
+  if (
+    e.request.method !== "GET" ||
+    !assets.some((a) => new URL(a, self.location.href).href === e.request.url)
+  )
+    return;
+  e.respondWith(
+    caches
+      .open(cache)
+      .then(async (c) => (await c.match(e.request)) || fetch(e.request)),
+  );
+});

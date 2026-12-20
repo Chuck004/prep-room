@@ -1,0 +1,17 @@
+create role authenticated; create role anon;
+ create schema auth;
+ create function auth.uid() returns uuid language sql as $$select current_setting('app.uid')::uuid$$;
+ grant usage on schema auth to authenticated;
+ set app.uid='11111111-1111-1111-1111-111111111111';
+ create table household_members(user_id uuid primary key);
+ insert into household_members values(auth.uid());
+ create table inventory(id bigint generated always as identity primary key,name text, q numeric, loc text, date text,unit text,pack integer,note text);
+ insert into inventory(name,q,loc) values ('Beans',3,'S1'),('Rice',4,'S2');
+ create table stock_targets(name text,unit text,daily numeric,days int);
+ create table stock_history(id int);
+ grant select,insert,update on inventory,stock_targets to authenticated;
+ grant select on household_members,stock_history to authenticated;
+ alter table household_members enable row level security; create policy fixture on household_members for all to authenticated using(true);
+alter table inventory enable row level security; create policy fixture on inventory for all to authenticated using(true);
+alter table stock_history enable row level security; create policy fixture on stock_history for all to authenticated using(true);
+alter table stock_targets enable row level security; create policy fixture on stock_targets for all to authenticated using(true);
